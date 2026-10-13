@@ -1,6 +1,6 @@
-// Finds dead ends in a Clavis key: sets of remaining taxa where the player has no question left
-// to ask, although the key holds data that separates some of them. The same check as
-// tools/dead_ends.py in the Clavis pipeline.
+// Finds dead ends in a Clavis key: sets of two or more remaining taxa where the player has no
+// question left to ask (a question that only narrows them down still leaves a dead end when it is
+// answered with a value they all can have). The same check as tools/dead_ends.py in the pipeline.
 //
 // The player only asks a character when every remaining taxon has data for it, its logical
 // premise holds for all of them, some answer would exclude some of them but not all, and it has
@@ -8,10 +8,10 @@
 // remain, after any answers that keep all of them. A taxon without data for a character
 // therefore hides that character for every combination it is part of.
 //
-// The search is exact: it starts from every pair of taxa the key separates (their possible values
-// do not overlap on some character) and only adds taxa that hide a question that could still be
-// asked, until nothing is left to ask. Every dead end contains such a pair and is reached this
-// way, so none is missed, without trying every combination. Only the smallest are reported.
+// The search is exact: it starts from every pair of taxa and only adds taxa that hide a question
+// that could still be asked, until nothing is left to ask. Every dead end contains a pair and is
+// reached this way, so none is missed, without trying every combination. Only the smallest are
+// reported. A dead end is fixable when some of its taxa lack data on a character others have.
 
 const titleOf = (o, languages) => {
   const t = o.title || o.label
@@ -241,12 +241,9 @@ export const findDeadEnds = (clavis, maxNodes = 200000) => {
     })
   }
 
-  // breadth first from every separated pair, so the first dead ends found are the smallest
-  const pairs = new Set()
-  chars.forEach((c) => sep[c.id].forEach((k) => pairs.add(k)))
-  const queue = [...pairs]
-    .map((k) => [Math.floor(k / n), k % n])
-    .filter(([i, j]) => compat[i].has(j))
+  // breadth first from every pair, so the first dead ends found are the smallest
+  const queue = []
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (compat[i].has(j)) queue.push([i, j])
   const seen = new Set()
   const dead = []
   let nodes = 0
@@ -286,8 +283,10 @@ export const findDeadEnds = (clavis, maxNodes = 200000) => {
       for (let x = 0; x < idx.length; x++)
         for (let y = x + 1; y < idx.length; y++)
           if (chars.some((c) => sep[c.id].has(key(idx[x], idx[y])))) sepPairs.push([names[idx[x]], names[idx[y]]])
+      // characters some taxa here have data for and others have not: filling the gaps could give
+      // the player another question, one that separates or one that narrows down
       const fixes = chars
-        .filter((c) => idx.some((i, x) => idx.slice(x + 1).some((j) => sep[c.id].has(key(i, j)))))
+        .filter((c) => idx.some((i) => cover[c.id].has(i)) && idx.some((i) => !cover[c.id].has(i)))
         .map((c) => {
           const missing = idx.filter((i) => !cover[c.id].has(i))
           if (missing.length) {
@@ -304,7 +303,7 @@ export const findDeadEnds = (clavis, maxNodes = 200000) => {
           }
         })
         .sort((a, b) => a.missing.length - b.missing.length)
-      return { taxa: idx.map((i) => names[i]), separablePairs: sepPairs, fixes }
+      return { taxa: idx.map((i) => names[i]), separablePairs: sepPairs, fixes, fixable: fixes.length > 0 }
     })
 
   const suggestions = Object.entries(charScore)

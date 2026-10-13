@@ -171,8 +171,7 @@ function Analyze({ clavis, setLoadingPage }) {
           <Alert severity="success">
             <AlertTitle>No dead ends</AlertTitle>
             Whichever taxa remain, after any answers or after removing taxa by
-            hand, the key always has a question to ask as long as it holds data
-            that tells them apart.
+            hand, the key always has a question to ask.
           </Alert>
         )}
         {!deadEnds.complete && (
@@ -183,20 +182,25 @@ function Analyze({ clavis, setLoadingPage }) {
         )}
         {!!deadEnds.deadEnds.length && (
           <>
-            <Alert severity="error">
+            <Alert severity={deadEnds.deadEnds.some((d) => d.fixable) ? "error" : "warning"}>
               <AlertTitle>
                 {deadEnds.deadEnds.length} dead end
                 {deadEnds.deadEnds.length === 1 ? "" : "s"}
               </AlertTitle>
-              A question is only asked when every remaining taxon has data for
-              it. So a taxon without data for a character hides that character
-              whenever it is among the remaining taxa, also for taxa the
-              character tells apart perfectly. Below are the smallest sets of
-              taxa where the key then has no question left, although it holds
-              data that separates them. Users can reach each of them, by
-              answering or by removing taxa by hand.
+              The smallest sets of remaining taxa where the key has nothing more
+              to ask, also after an answer they all share (a question that only
+              narrows them down). Users can reach each of them, by answering or
+              by removing taxa by hand. A question is only asked when every
+              remaining taxon has data for it, so a taxon without data for a
+              character hides it whenever that taxon remains.{" "}
+              {deadEnds.deadEnds.filter((d) => d.fixable).length} of them could
+              be opened with more data;{" "}
+              {deadEnds.deadEnds.filter((d) => !d.fixable).length} the data
+              cannot get past (the taxa share a value on everything they all
+              have).
             </Alert>
 
+            {!!deadEnds.suggestions.length && (<>
             <h3 style={{ margin: "1em 16px 0" }}>Where to add data first</h3>
             <p style={{ margin: "0.5em 16px" }}>
               Characters ranked by how many dead ends they would open if the
@@ -232,12 +236,14 @@ function Analyze({ clavis, setLoadingPage }) {
                 ))}
               </TableBody>
             </Table>
+            </>)}
 
             <h3 style={{ margin: "1em 16px 0" }}>The dead ends</h3>
             <ul>
               {deadEnds.deadEnds.slice(0, 30).map((d) => (
                 <li key={d.taxa.join("|")} style={{ marginBottom: "0.5em" }}>
                   <b>{d.taxa.join(", ")}</b>
+                  {!d.fixable && ": the data cannot get past this"}
                   <ul>
                     {d.fixes.slice(0, 4).map((f) => (
                       <li key={f.title}>
