@@ -204,8 +204,25 @@ function Analyze({ clavis, setLoadingPage }) {
       }
     });
 
-    // Numerical ranges have to be complete, and within the possible values of the character
+    // Numerical ranges have to be complete, and within the possible values of the character;
+    // a numerical character takes one range per taxon
     clavis.characters.filter(isNumericalCharacter).forEach((character) => {
+      const perTaxon = {};
+      clavis.statements
+        .filter((statement) => statement.character === character.id)
+        .forEach((statement) => {
+          perTaxon[statement.taxon] = (perTaxon[statement.taxon] || 0) + 1;
+        });
+      Object.entries(perTaxon)
+        .filter(([, count]) => count > 1)
+        .forEach(([taxon, count]) => {
+          errors = errors.concat({
+            character: getBestString(character.title, clavis.language),
+            taxon: getTaxon(clavis.taxa, taxon),
+            reason: `${count} ranges; a numerical character takes one range per taxon.`,
+          });
+        });
+
       clavis.statements
         .filter((statement) => statement.character === character.id)
         .forEach((statement) => {

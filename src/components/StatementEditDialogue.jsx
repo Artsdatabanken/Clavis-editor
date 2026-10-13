@@ -11,11 +11,7 @@ import {
   TextField,
   FormGroup,
   FormHelperText,
-  IconButton,
 } from "@mui/material";
-import AddIcon from "@mui/icons-material/Add";
-import DeleteIcon from "@mui/icons-material/Delete";
-import { v4 as uuidv4 } from "uuid";
 
 import {
   getBestString,
@@ -35,24 +31,22 @@ function StatementEditDialogue({
   const isNumerical = currentCharacter?.type === "numerical";
 
   // Local state for numerical inputs - only synced to parent on Save
-  // Each row is one range: { id, min, max, frequency }, with min and max as typed text
+  // One range per taxon: { id, min, max }, with min and max as typed text
   const [ranges, setRanges] = useState([]);
 
   // Initialize local numerical values when dialog opens
   const hasStatements = currentStatements.length > 0;
   useEffect(() => {
     if (isNumerical && hasStatements) {
-      setRanges(
-        currentStatements.map((fact) => {
-          const value = fact.value;
-          return {
-            id: fact.id,
-            min: Array.isArray(value) && value[0] != null ? String(value[0]) : "",
-            max: Array.isArray(value) && value[1] != null ? String(value[1]) : "",
-            frequency: fact.frequency ?? 1,
-          };
-        })
-      );
+      const fact = currentStatements[0];
+      const value = fact.value;
+      setRanges([
+        {
+          id: fact.id,
+          min: Array.isArray(value) && value[0] != null ? String(value[0]) : "",
+          max: Array.isArray(value) && value[1] != null ? String(value[1]) : "",
+        },
+      ]);
     }
   }, [isNumerical, hasStatements]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only run on open (hasStatements change), not on currentStatements content changes
@@ -61,23 +55,6 @@ function StatementEditDialogue({
     setRanges((prev) =>
       prev.map((r) => (r.id === rangeId ? { ...r, [field]: value } : r))
     );
-  };
-
-  const addRange = () => {
-    setRanges((prev) =>
-      prev.concat([
-        {
-          id: "statement:" + uuidv4().replaceAll("-", ""),
-          min: "",
-          max: "",
-          frequency: 1,
-        },
-      ])
-    );
-  };
-
-  const removeRange = (rangeId) => {
-    setRanges((prev) => prev.filter((r) => r.id !== rangeId));
   };
 
   const parse = (text) => {
@@ -97,7 +74,7 @@ function StatementEditDialogue({
 
   const rangeError = (r) => {
     const [min, max] = toRange(r);
-    if (min === null) return "Fill in at least one value, or remove this range.";
+    if (min === null) return "Fill in at least one value.";
     if (isNaN(min) || isNaN(max)) return "Only numbers, e.g. 12.5";
     if (min > max) return "The first value has to be the lowest.";
     if (
@@ -115,19 +92,17 @@ function StatementEditDialogue({
     if (isNumerical) {
       if (!rangesValid) return;
       const base = currentStatements[0];
-      // the frequencies of one taxon add up to at most 1: several ranges that are not "never"
-      // share equally
-      const positive = ranges.filter((r) => r.frequency > 0).length;
-      const share = positive > 1 ? Math.floor(10000 / positive) / 10000 : 1;
-      setStatements(
-        ranges.map((r) => ({
-          id: r.id,
+      // a numerical character takes one range per taxon; the format requires a frequency field
+      // on every statement, which is 1 here
+      setStatements([
+        {
+          id: ranges[0].id,
           taxon: base.taxon,
           character: base.character,
-          value: toRange(r),
-          frequency: r.frequency > 0 ? share : 0,
-        }))
-      );
+          value: toRange(ranges[0]),
+          frequency: 1,
+        },
+      ]);
     } else {
       setStatements();
     }
@@ -147,7 +122,7 @@ function StatementEditDialogue({
       <DialogContent>
         <DialogContentText>
           {isNumerical
-            ? "Specify the range(s) of values for this taxon"
+            ? "Specify the range of values for this taxon"
             : "Specify the character for this taxon"}
         </DialogContentText>
 
@@ -192,41 +167,6 @@ function StatementEditDialogue({
                       slotProps={{ htmlInput: { inputMode: "decimal" } }}
                     />
                     {unit && <span style={{ color: "#666" }}>{unit}</span>}
-                    <ButtonGroup size="small" style={{ marginLeft: "8px" }}>
-                      <Button
-                        variant={r.frequency === 1 ? "contained" : "outlined"}
-                        color="success"
-                        onClick={() => handleRangeChange(r.id, "frequency", 1)}
-                      >
-                        Always
-                      </Button>
-                      <Button
-                        variant={
-                          r.frequency !== 1 && r.frequency > 0
-                            ? "contained"
-                            : "outlined"
-                        }
-                        color="warning"
-                        onClick={() => handleRangeChange(r.id, "frequency", 0.5)}
-                      >
-                        In some cases
-                      </Button>
-                      <Button
-                        variant={r.frequency === 0 ? "contained" : "outlined"}
-                        color="error"
-                        onClick={() => handleRangeChange(r.id, "frequency", 0)}
-                      >
-                        Never
-                      </Button>
-                    </ButtonGroup>
-                    {ranges.length > 1 && (
-                      <IconButton
-                        aria-label="remove range"
-                        onClick={() => removeRange(r.id)}
-                      >
-                        <DeleteIcon />
-                      </IconButton>
-                    )}
                   </FormGroup>
                   {error && (
                     <FormHelperText error>{error}</FormHelperText>
@@ -234,9 +174,6 @@ function StatementEditDialogue({
                 </div>
               );
             })}
-            <Button startIcon={<AddIcon />} onClick={addRange}>
-              Add another range
-            </Button>
             <p style={{ fontSize: "12px", color: "#666", marginTop: "8px" }}>
               For a single value, fill in only one field.
               {currentCharacter.min != null && currentCharacter.max != null && (
@@ -245,11 +182,6 @@ function StatementEditDialogue({
                   {unit && ` ${unit}`}.
                 </>
               )}
-              {" "}"Always" means the taxon always falls within the range,
-              "In some cases" that it can, and "Never" that it never does. Users
-              of the key are only shown this taxon when their value fits.
-              Several ranges that are not "Never" share the taxon equally, so
-              they are saved as "In some cases".
             </p>
           </div>
         ) : (

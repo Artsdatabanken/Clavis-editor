@@ -38,9 +38,7 @@ function TaxonView({ clavis, taxonFilter }) {
               const display = getNumericalDisplay(statement.value);
               if (display) {
                 return (
-                  <p key={statement.id}>
-                    {getStatementIcon(statement.frequency)} {display}
-                  </p>
+                  <p key={statement.id}>{display}</p>
                 );
               }
               return null;

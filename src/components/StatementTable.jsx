@@ -202,26 +202,13 @@ function StatementTable({
     </>
   );
 
-  // All ranges of a taxon for a numerical character, marked by how often the taxon has them
+  // The range of a taxon for a numerical character (more than one is flagged under Analyze)
   const NumericalRanges = ({ ranges, character }) =>
-    ranges.map((range, i) => {
-      const sometimes = range.frequency > 0 && range.frequency < 1;
-      const never = range.frequency === 0;
-      return (
-        <div
-          key={i}
-          title={never ? "Never" : sometimes ? "In some cases" : "Always"}
-          style={{
-            whiteSpace: "nowrap",
-            color: never ? "#b80338" : sometimes ? "#a15c00" : undefined,
-            textDecoration: never ? "line-through" : undefined,
-            fontStyle: sometimes ? "italic" : undefined,
-          }}
-        >
-          {getNumericalDisplay(range.value, character, languages)}
-        </div>
-      );
-    });
+    ranges.map((range, i) => (
+      <div key={i} style={{ whiteSpace: "nowrap" }}>
+        {getNumericalDisplay(range.value, character, languages)}
+      </div>
+    ));
 
   // Component for rendering numerical character values
   const NumericalStatements = ({ character }) => {
