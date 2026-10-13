@@ -6,7 +6,13 @@ import {
   FormControlLabel,
   Switch,
 } from "@mui/material";
-import { flattenTaxa, getStatementIcon, printTaxonName } from "../Utils";
+import {
+  flattenTaxa,
+  getStatementIcon,
+  printTaxonName,
+  getBestString,
+  getNumericalDisplay,
+} from "../Utils";
 
 function TaxonView({ clavis, taxonFilter }) {
   const taxaFlattened = flattenTaxa(clavis.taxa);
@@ -22,19 +28,20 @@ function TaxonView({ clavis, taxonFilter }) {
             {character.title[clavis.language[0]]}
             {isNumerical && character.unit && (
               <span style={{ fontWeight: "normal", marginLeft: "4px", color: "#666" }}>
-                ({character.unit[clavis.language[0]] || Object.values(character.unit)[0]})
+                ({getBestString(character.unit, clavis.language)})
               </span>
             )}
           </h3>
           {isNumerical ? (
             // Display numerical value
             statements.map((statement) => {
-              const value = statement.value;
-              if (Array.isArray(value) && (value[0] != null || value[1] != null)) {
-                const display = value[0] === value[1]
-                  ? String(value[0])
-                  : `${value[0] ?? "?"} – ${value[1] ?? "?"}`;
-                return <p key={statement.id}>{display}</p>;
+              const display = getNumericalDisplay(statement.value);
+              if (display) {
+                return (
+                  <p key={statement.id}>
+                    {getStatementIcon(statement.frequency)} {display}
+                  </p>
+                );
               }
               return null;
             })

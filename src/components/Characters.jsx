@@ -32,6 +32,13 @@ import {
   Select,
   MenuItem,
   FormHelperText,
+  ListSubheader,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions,
+  Button,
 } from "@mui/material";
 import {
   search,
@@ -40,7 +47,55 @@ import {
   reorder,
   getDraggableItemStyle,
   getMultipleLanguageInputs,
+  deepClone,
+  numericalDefaults,
+  getNumericalCharacterProblems,
 } from "../Utils";
+
+// a logical premise comparing a numerical character with a whole number, e.g. "character:abc>5"
+// (the schema only allows lowercase letters, digits, "_", ":" and the operators, so no decimals)
+const numericalPremisePattern = /^(character:[a-z0-9_]+)(<=|>=|<|>|=)(\d+)$/;
+
+const premiseOperators = [
+  { value: ">", label: "is more than" },
+  { value: ">=", label: "is at least" },
+  { value: "<", label: "is less than" },
+  { value: "<=", label: "is at most" },
+  { value: "=", label: "is exactly" },
+];
+
+// a number field that keeps what the user types (e.g. "1." or "-") until it is a number
+function NumberField({ value, onChange, label, error, helperText, min }) {
+  const [text, setText] = useState(value ?? "");
+  const [lastValue, setLastValue] = useState(value);
+
+  if (value !== lastValue) {
+    setLastValue(value);
+    if (parseFloat(String(text).replace(",", ".")) !== value) {
+      setText(value ?? "");
+    }
+  }
+
+  return (
+    <TextField
+      label={label}
+      value={text}
+      error={error}
+      helperText={helperText}
+      onChange={(e) => {
+        setText(e.target.value);
+        const cleaned = e.target.value.trim().replace(",", ".");
+        if (cleaned === "") {
+          onChange(undefined);
+        } else if (/^-?(\d+\.?\d*|\.\d+)$/.test(cleaned)) {
+          onChange(parseFloat(cleaned));
+        }
+      }}
+      style={{ width: "180px" }}
+      slotProps={{ htmlInput: { inputMode: "decimal", min } }}
+    />
+  );
+}
 
 function Characters({ clavis, newImage, replaceItem, deleteItem }) {
   const languages = clavis["language"];
@@ -53,6 +108,7 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
   const [removing, setRemoving] = useState(false);
   const [searchString, setSearchString] = useState("");
   const [expandedItem, setExpandedItem] = useState(false);
+  const [typeSwitch, setTypeSwitch] = useState(false);
 
   const replaceAndFilter = useCallback((item, type) => {
     let result = replaceItem(item, type);
@@ -63,7 +119,7 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
       result[0]["id"].split(":")[0] === "character"
     ) {
       setFiltered(search(result, searchString));
-    } else if ("$schema" in item) {
+    } else if ("$schema" in item || ("characters" in item && "statements" in item)) {
       setFiltered(search(item.characters, searchString));
     }
   }, [replaceItem, searchString]);
@@ -100,7 +156,10 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
     setNewItem(false);
 
     if (l) {
-      if (!(field in item)) {
+      if (typeof item[field] === "string") {
+        // a plain string counts for every language, so keep it for the others
+        item[field] = Object.fromEntries(languages.map((x) => [x, item[field]]));
+      } else if (!item[field] || typeof item[field] !== "object") {
         item[field] = {};
       }
       if (!!service) {
@@ -122,7 +181,65 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
       }
     }
     replaceAndFilter(item);
-  }, [replaceAndFilter]);
+  }, [replaceAndFilter, languages]);
+
+  // Switches a character between categorical and numerical. Statements for it no longer fit
+  // and are removed, as are logical requirements of other characters that refer to it.
+  const switchType = useCallback((character, toNumerical) => {
+    let c = deepClone(clavis);
+    let char = c.characters.find((x) => x.id === character.id) || deepClone(character);
+    const stateIds = (char.states || []).map((st) => st.id);
+
+    if (toNumerical) {
+      delete char.states;
+      char.type = "numerical";
+      Object.entries(numericalDefaults).forEach(([key, value]) => {
+        if (char[key] === undefined) {
+          char[key] = deepClone(value);
+        }
+      });
+    } else {
+      delete char.type;
+      delete char.min;
+      delete char.max;
+      delete char.stepSize;
+      delete char.unit;
+      char.states = [];
+    }
+
+    if (!c.characters.find((x) => x.id === char.id)) {
+      c.characters.push(char);
+      setNewItem(false);
+    } else {
+      c.characters = c.characters.map((x) => (x.id === char.id ? char : x));
+    }
+
+    c.statements = c.statements.filter((st) => st.character !== char.id);
+    c.characters.forEach((other) => {
+      if (
+        other.logicalPremise &&
+        typeof other.logicalPremise === "string" &&
+        (stateIds.some((id) => other.logicalPremise.includes(id)) ||
+          other.logicalPremise.includes(char.id))
+      ) {
+        delete other.logicalPremise;
+      }
+    });
+
+    replaceAndFilter(c);
+    setTypeSwitch(false);
+  }, [clavis, replaceAndFilter]);
+
+  const requestTypeSwitch = useCallback((character, toNumerical) => {
+    const statementCount = clavis.statements.filter(
+      (st) => st.character === character.id
+    ).length;
+    if (statementCount) {
+      setTypeSwitch({ character, toNumerical, statementCount });
+    } else {
+      switchType(character, toNumerical);
+    }
+  }, [clavis.statements, switchType]);
 
   const onDragEnd = useCallback((result) => {
     // dropped outside the list
@@ -143,8 +260,20 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
   const logicalRequirementOptions = useMemo(() => {
     const options = [];
     characters.forEach((char) => {
-      // Skip numerical characters (they don't have states)
-      if (char.type === "numerical" || !char.states) return;
+      // Numerical characters are compared with a number instead of a state
+      if (char.type === "numerical") {
+        options.push({
+          characterId: char.id,
+          numerical: true,
+          label:
+            getBestString(char.title, languages) +
+            (char.unit && getBestString(char.unit, languages)
+              ? " (" + getBestString(char.unit, languages) + ")"
+              : ""),
+        });
+        return;
+      }
+      if (!char.states) return;
       char.states.forEach((state) => {
         options.push({
           characterId: char.id,
@@ -155,6 +284,121 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
     });
     return options;
   }, [characters, languages]);
+
+  const renderPremise = (character) => {
+    const premise = character["logicalPremise"];
+    const numericalMatch =
+      typeof premise === "string" && premise.match(numericalPremisePattern);
+    const options = logicalRequirementOptions.filter(
+      (opt) => opt.characterId !== character.id
+    );
+    const stateOptions = options.filter((opt) => !opt.numerical);
+    const numericalOptions = options.filter((opt) => opt.numerical);
+    const isKnown =
+      !premise ||
+      !!numericalMatch ||
+      stateOptions.some((opt) => opt.stateId === premise);
+
+    let selected = false;
+    if (numericalMatch) {
+      selected = "numerical|" + numericalMatch[1];
+    } else if (premise) {
+      selected = premise;
+    }
+
+    const setPremise = (value) =>
+      setValue("logicalPremise", character, false, value || undefined);
+
+    const numericalCharacter =
+      numericalMatch && characters.find((c) => c.id === numericalMatch[1]);
+
+    return (
+      <>
+        <Select
+          fullWidth
+          sx={{ m: 0, marginY: "5px" }}
+          id="taxon-parent"
+          value={selected}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (typeof value === "string" && value.startsWith("numerical|")) {
+              const id = value.split("|")[1];
+              const target = characters.find((c) => c.id === id);
+              const threshold = Math.max(
+                0,
+                Math.round(
+                  typeof target?.min === "number" && typeof target?.max === "number"
+                    ? (target.min + target.max) / 2
+                    : 0
+                )
+              );
+              setPremise(id + ">" + threshold);
+            } else {
+              setPremise(value);
+            }
+          }}
+        >
+          <MenuItem value={false}>None</MenuItem>
+          {!isKnown && (
+            <MenuItem value={premise}>Custom: {premise}</MenuItem>
+          )}
+          {!!stateOptions.length && <ListSubheader>A state has to be true</ListSubheader>}
+          {stateOptions.map((opt) => (
+            <MenuItem key={opt.stateId} value={opt.stateId}>
+              {opt.label}
+            </MenuItem>
+          ))}
+          {!!numericalOptions.length && (
+            <ListSubheader>A numerical value has to meet a condition</ListSubheader>
+          )}
+          {numericalOptions.map((opt) => (
+            <MenuItem
+              key={opt.characterId}
+              value={"numerical|" + opt.characterId}
+            >
+              {opt.label}
+            </MenuItem>
+          ))}
+        </Select>
+        {numericalMatch && (
+          <FormGroup row style={{ gap: "16px", alignItems: "center", marginTop: "8px" }}>
+            <Select
+              value={numericalMatch[2]}
+              onChange={(e) =>
+                setPremise(numericalMatch[1] + e.target.value + numericalMatch[3])
+              }
+            >
+              {premiseOperators.map((op) => (
+                <MenuItem key={op.value} value={op.value}>
+                  {op.label}
+                </MenuItem>
+              ))}
+            </Select>
+            <TextField
+              type="number"
+              value={numericalMatch[3]}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/[^0-9]/g, "");
+                if (digits !== "") {
+                  setPremise(numericalMatch[1] + numericalMatch[2] + parseInt(digits, 10));
+                }
+              }}
+              style={{ width: "140px" }}
+              slotProps={{ htmlInput: { min: 0, step: 1 } }}
+            />
+            {numericalCharacter && numericalCharacter.unit && (
+              <span>{getBestString(numericalCharacter.unit, languages)}</span>
+            )}
+          </FormGroup>
+        )}
+        <FormHelperText>
+          {numericalMatch
+            ? "This character is only asked once the answer for the chosen character meets this condition, or once all remaining taxa do. The Clavis format only allows whole numbers of 0 and up here."
+            : "A state that has to be true, or a numerical condition that has to be met, before this character can be asked about."}
+        </FormHelperText>
+      </>
+    );
+  };
 
   const renderCharacter = (character, index) => {
     let media = "";
@@ -289,25 +533,9 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
                                 <Switch
                                   id={character.id + "_numerical"}
                                   key={character.id + "_numerical"}
-                                  onChange={(e) => {
-                                    if (e.target.checked) {
-                                      // Switching to numerical - set type and remove states
-                                      let c = structuredClone(character);
-                                      c.type = "numerical";
-                                      delete c.states;
-                                      replaceAndFilter(c);
-                                    } else {
-                                      // Switching to categorical - remove numerical properties, add states
-                                      let c = structuredClone(character);
-                                      delete c.type;
-                                      delete c.min;
-                                      delete c.max;
-                                      delete c.stepSize;
-                                      delete c.unit;
-                                      c.states = [];
-                                      replaceAndFilter(c);
-                                    }
-                                  }}
+                                  onChange={(e) =>
+                                    requestTypeSwitch(character, e.target.checked)
+                                  }
                                   checked={character.type === "numerical"}
                                 />
                               }
@@ -315,7 +543,7 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
                             />
                           </FormGroup>
                           <FormHelperText>
-                            Whether this character uses numerical values instead of categorical states.
+                            Whether this character is measured or counted (e.g. a length, a weight or a number of spots) instead of having categorical states.
                           </FormHelperText>
                         </FormControl>
                       </CardContent>
@@ -327,56 +555,43 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
                             variant="standard"
                             fullWidth
                           >
-                            <FormLabel component="legend">Numerical settings</FormLabel>
+                            <FormLabel component="legend">Possible values</FormLabel>
                             <FormGroup row style={{ gap: "16px", marginTop: "8px" }}>
-                              <TextField
-                                label="Min"
-                                type="number"
-                                value={character.min ?? ""}
-                                onChange={(e) => {
-                                  setValue(
-                                    "min",
-                                    character,
-                                    false,
-                                    e.target.value === "" ? undefined : parseFloat(e.target.value)
-                                  );
-                                }}
-                                style={{ width: "120px" }}
-                                InputProps={{ inputProps: { step: "any" } }}
+                              <NumberField
+                                label="Lowest possible"
+                                value={character.min}
+                                error={
+                                  typeof character.min !== "number" ||
+                                  character.min >= character.max
+                                }
+                                onChange={(v) => setValue("min", character, false, v)}
                               />
-                              <TextField
-                                label="Max"
-                                type="number"
-                                value={character.max ?? ""}
-                                onChange={(e) => {
-                                  setValue(
-                                    "max",
-                                    character,
-                                    false,
-                                    e.target.value === "" ? undefined : parseFloat(e.target.value)
-                                  );
-                                }}
-                                style={{ width: "120px" }}
-                                InputProps={{ inputProps: { step: "any" } }}
+                              <NumberField
+                                label="Highest possible"
+                                value={character.max}
+                                error={
+                                  typeof character.max !== "number" ||
+                                  character.min >= character.max
+                                }
+                                onChange={(v) => setValue("max", character, false, v)}
                               />
-                              <TextField
+                              <NumberField
                                 label="Step size"
-                                type="number"
-                                value={character.stepSize ?? ""}
-                                onChange={(e) => {
-                                  setValue(
-                                    "stepSize",
-                                    character,
-                                    false,
-                                    e.target.value === "" ? undefined : parseFloat(e.target.value)
-                                  );
-                                }}
-                                style={{ width: "120px" }}
-                                InputProps={{ inputProps: { step: "any", min: 0 } }}
+                                value={character.stepSize}
+                                error={
+                                  typeof character.stepSize !== "number" ||
+                                  character.stepSize <= 0
+                                }
+                                onChange={(v) =>
+                                  setValue("stepSize", character, false, v)
+                                }
                               />
                             </FormGroup>
                             <FormHelperText>
-                              Define the valid range and increment for numerical values.
+                              The range users can answer within, and how precisely
+                              (e.g. step size 1 for whole numbers, 0.1 for one
+                              decimal). Users of the key are told when their answer
+                              falls outside this range.
                             </FormHelperText>
                           </FormControl>
 
@@ -391,16 +606,29 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
                               {getMultipleLanguageInputs({
                                 item: character,
                                 field: "unit",
-                                placeholder: "E.g. 'mm' or 'meters'",
+                                placeholder: "E.g. 'mm', 'g', 'spots' or 'legs'",
                                 languages: languages,
-                                required: false,
+                                required: true,
                                 handleChange: setValue,
                               })}
                             </FormGroup>
                             <FormHelperText>
-                              The unit of measurement (can be localized).
+                              The unit of measurement, or what is counted, in each
+                              language.
                             </FormHelperText>
                           </FormControl>
+                          {getNumericalCharacterProblems(character, languages)
+                            .length > 0 && (
+                            <Alert severity="warning" style={{ marginTop: "16px" }}>
+                              <AlertTitle>Not complete yet</AlertTitle>
+                              {getNumericalCharacterProblems(
+                                character,
+                                languages
+                              ).map((problem) => (
+                                <div key={problem}>{problem}</div>
+                              ))}
+                            </Alert>
+                          )}
                         </CardContent>
                       ) : (
                         <CardContent>
@@ -418,33 +646,7 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
                         <FormLabel component="legend">
                           Logical requirement
                         </FormLabel>
-                        <Select
-                          fullWidth
-                          sx={{ m: 0, marginY: "5px" }}
-                          id="taxon-parent"
-                          value={character["logicalPremise"] || false}
-                          onChange={(e) => {
-                            setValue(
-                              "logicalPremise",
-                              character,
-                              false,
-                              e.target.value
-                            );
-                          }}
-                        >
-                          <MenuItem value={false}>None</MenuItem>
-                          {logicalRequirementOptions
-                            .filter((opt) => opt.characterId !== character.id)
-                            .map((opt) => (
-                              <MenuItem key={opt.stateId} value={opt.stateId}>
-                                {opt.label}
-                              </MenuItem>
-                            ))}
-                        </Select>
-                        <FormHelperText>
-                          A state that has to be true before this character can be
-                          asked about.
-                        </FormHelperText>
+                        {renderPremise(character)}
                       </CardContent>
                       {character.type !== "numerical" && (
                         <CardContent>
@@ -586,6 +788,38 @@ function Characters({ clavis, newImage, replaceItem, deleteItem }) {
 
       {!!addingImageTo && (
         <ImageSelector callback={addImage} newImage={newImage} />
+      )}
+
+      {!!typeSwitch && (
+        <Dialog open={true} onClose={() => setTypeSwitch(false)}>
+          <DialogTitle>
+            {typeSwitch.toNumerical
+              ? "Make this character numerical?"
+              : "Make this character categorical?"}
+          </DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              {typeSwitch.toNumerical
+                ? "Its states are removed, together with the "
+                : "Its numerical settings are removed, together with the "}
+              {typeSwitch.statementCount} statement
+              {typeSwitch.statementCount === 1 ? "" : "s"} about it for the taxa.
+              Logical requirements of other characters that refer to it are
+              removed too. This cannot be undone.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setTypeSwitch(false)}>Cancel</Button>
+            <Button
+              color="error"
+              onClick={() =>
+                switchType(typeSwitch.character, typeSwitch.toNumerical)
+              }
+            >
+              Remove and switch
+            </Button>
+          </DialogActions>
+        </Dialog>
       )}
     </div>
   );

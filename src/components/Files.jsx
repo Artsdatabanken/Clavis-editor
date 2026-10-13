@@ -1,7 +1,14 @@
 import React, { useState } from "react";
 import { Button, Card, CardContent, Alert } from "@mui/material";
 import "../App.css";
-import { cleanClavis, deepClone, nowString } from "../Utils";
+import {
+  cleanClavis,
+  deepClone,
+  nowString,
+  getBestString,
+  isNumericalCharacter,
+  getNumericalCharacterProblems,
+} from "../Utils";
 import { useNavigate } from "react-router-dom";
 import { flattenTaxa } from "../Utils";
 import { v4 as uuidv4 } from "uuid";
@@ -10,6 +17,7 @@ import csv from "csvtojson";
 
 function Files({ clavis, setClavis }) {
   const [isPrepared, setIsPrepared] = useState(false);
+  const [exportWarnings, setExportWarnings] = useState([]);
 
   const navigate = useNavigate();
 
@@ -18,7 +26,10 @@ function Files({ clavis, setClavis }) {
 
     // First, get all the taxa as an array. As clavis is hierarchical, every taxon will be an array of its ancestry ending with the taxon itself.
     let taxa = flattenTaxa(export_clavis["taxa"], "", true);
-    let characters = export_clavis["characters"];
+    // the legacy csv format only has categorical states, so numerical characters are left out
+    let characters = export_clavis["characters"].filter(
+      (character) => !isNumericalCharacter(character)
+    );
     let statements = export_clavis["statements"];
 
     let csv = "Key name,";
@@ -823,8 +834,28 @@ function Files({ clavis, setClavis }) {
   };
 
   const prepareKey = () => {
-    clavis = cleanClavis(clavis);
+    const cleaningLog = cleanClavis(clavis);
+    clavis = cleaningLog.clavis;
 
+    setExportWarnings(
+      cleaningLog.warings
+        .filter((warning) => typeof warning === "string")
+        .concat(
+          clavis.characters
+            .map((character) => ({
+              character,
+              problems: getNumericalCharacterProblems(character, clavis.language),
+            }))
+            .filter((x) => x.problems.length)
+            .map(
+              ({ character, problems }) =>
+                '"' +
+                getBestString(character.title, clavis.language) +
+                '" is not a valid numerical character yet, fix this under "Characters": ' +
+                problems.join(" ")
+            )
+        )
+    );
     setIsPrepared(true);
   };
 
@@ -863,6 +894,13 @@ function Files({ clavis, setClavis }) {
             </Button>
           )}
 
+          {!!isPrepared &&
+            exportWarnings.map((warning) => (
+              <Alert severity="warning" key={warning} style={{ marginBottom: "8px" }}>
+                {warning}
+              </Alert>
+            ))}
+
           {!!isPrepared && (
             <Button variant="contained" onClick={downloadKey}>
               Download clavis key
@@ -876,7 +914,8 @@ function Files({ clavis, setClavis }) {
           <CardContent>
             <p>
               Note: the legacy csv format does not support all features of the
-              Clavis key format so some information may be lost.
+              Clavis key format so some information may be lost. Numerical
+              characters are left out.
             </p>
             <Button variant="contained" onClick={convertToCsv}>
               Download as legacy csv

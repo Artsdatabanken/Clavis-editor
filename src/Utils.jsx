@@ -319,11 +319,19 @@ const cleanStatements = (clavis) => {
     let character = clavis["characters"].find((c) => c.id === characterId);
     if (!character) return false;
 
-    let state = character["states"].find((s) => s.id === stateId);
+    // numerical characters have no states, their statements hold a [min, max] range instead
+    if (isNumericalCharacter(character)) {
+      return isValidRange(stateId);
+    }
+
+    let state = (character["states"] || []).find((s) => s.id === stateId);
     if (!state) return false;
 
     return true;
   };
+
+  const valueKey = (value) =>
+    Array.isArray(value) ? JSON.stringify(value) : value;
 
   let statements = clavis["statements"];
 
@@ -342,8 +350,29 @@ const cleanStatements = (clavis) => {
       continue;
     }
 
-    // remove any statements that refer to non-existent characters or states
+    // store numerical ranges as [lowest, highest]
+    if (isValidRange(statement["value"])) {
+      statement["value"] = sortRange(statement["value"]);
+    }
+
+    // remove any statements that refer to non-existent characters or states, or have incomplete ranges
     if (!findState(statement["character"], statement["value"])) {
+      if (Array.isArray(statement["value"])) {
+        let taxon = getTaxon(clavis.taxa, statement["taxon"]);
+        let character = clavis.characters.find(
+          (c) => c.id === statement["character"]
+        );
+        if (taxon && character) {
+          warnings.push(
+            "Warning: removed an incomplete numerical range for " +
+              printTaxonName(taxon, clavis.language[0]) +
+              ' for "' +
+              getBestString(character.title, clavis.language) +
+              '".'
+          );
+        }
+      }
+      statements.splice(i, 1);
       statements.splice(i, 1);
       // console.log("Removed statement " + i + ": no such state");
       i--;
@@ -361,7 +390,8 @@ const cleanStatements = (clavis) => {
     // remove any duplicate statements
     for (let j = i + 1; j < statements.length; j++) {
       if (
-        statements[j]["value"] === statement["value"] &&
+        valueKey(statements[j]["value"]) === valueKey(statement["value"]) &&
+        statements[j]["character"] === statement["character"] &&
         statements[j]["taxon"] === statement["taxon"]
       ) {
         if (statements[j]["frequency"] !== statement["frequency"]) {
@@ -374,7 +404,9 @@ const cleanStatements = (clavis) => {
           let character = clavis.characters.find(
             (c) => c.id === statement["character"]
           );
-          let state = character.states.find((s) => s.id === statement["value"]);
+          let state = isNumericalCharacter(character)
+            ? { title: { nb: getNumericalDisplay(statement["value"]) } }
+            : character.states.find((s) => s.id === statement["value"]);
 
           console.log("Character: " + character.title?.nb);
           console.log("State: " + state.title?.nb);
@@ -767,4 +799,87 @@ export const printTaxonName = (
   }
 
   return string.trim();
+};
+
+export const isNumericalCharacter = (character) =>
+  !!character && character.type === "numerical";
+
+// a numerical statement value has to be an array of two numbers [min, max]
+export const isValidRange = (value) =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value.every((v) => typeof v === "number" && Number.isFinite(v));
+
+export const sortRange = (value) =>
+  value[0] <= value[1] ? value : [value[1], value[0]];
+
+// the defaults a character gets when it is made numerical, as the schema requires all of them
+export const numericalDefaults = { min: 0, max: 100, stepSize: 1, unit: {} };
+
+/**
+ * Lists what is missing or wrong for a numerical character to be valid Clavis.
+ * @param {object} character - The character object
+ * @param {Array} languages - Languages of the key (to check the unit)
+ * @returns {Array} Problems as readable strings, empty when the character is fine
+ */
+export const getNumericalCharacterProblems = (character, languages = []) => {
+  if (!isNumericalCharacter(character)) {
+    return [];
+  }
+  let problems = [];
+  const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
+
+  if (!isNumber(character.min)) problems.push("The lowest possible value (min) is missing.");
+  if (!isNumber(character.max)) problems.push("The highest possible value (max) is missing.");
+  if (isNumber(character.min) && isNumber(character.max) && character.min >= character.max) {
+    problems.push("The lowest possible value (min) has to be below the highest (max).");
+  }
+  if (!isNumber(character.stepSize)) {
+    problems.push("The step size is missing.");
+  } else if (character.stepSize <= 0) {
+    problems.push("The step size has to be above 0.");
+  }
+  if (character.unit === undefined) {
+    problems.push("The unit is missing.");
+  } else if (
+    typeof character.unit === "object" &&
+    languages.some((l) => !character.unit[l])
+  ) {
+    problems.push(
+      "The unit is not filled in for every language (" +
+        languages.filter((l) => !character.unit[l]).join(", ") +
+        "). Use e.g. 'mm', 'spots' or 'legs'."
+    );
+  }
+  if (character.states) {
+    problems.push("A numerical character cannot have states.");
+  }
+  return problems;
+};
+
+/**
+ * Lists what is wrong with one numerical statement.
+ * @param {object} statement - The statement, with a [min, max] value
+ * @param {object} character - Its numerical character
+ * @returns {Array} Problems as readable strings, empty when the statement is fine
+ */
+export const getNumericalStatementProblems = (statement, character) => {
+  let problems = [];
+  if (!isValidRange(statement.value)) {
+    problems.push("The range is incomplete.");
+    return problems;
+  }
+  const [low, high] = sortRange(statement.value);
+  if (
+    (typeof character.min === "number" && low < character.min) ||
+    (typeof character.max === "number" && high > character.max)
+  ) {
+    problems.push(
+      `The range ${getNumericalDisplay(statement.value)} is outside the possible values of the character (${character.min}–${character.max}).`
+    );
+  }
+  if (!(statement.frequency >= 0 && statement.frequency <= 1)) {
+    problems.push("The frequency is missing.");
+  }
+  return problems;
 };

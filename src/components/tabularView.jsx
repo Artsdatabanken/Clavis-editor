@@ -91,11 +91,12 @@ function TabularView({
 
       if (!filteredStatements.length) {
         setStatementsAreNew(true);
-        // Create a new numerical statement with empty range
+        // Create a new numerical statement with an empty range, only saved once filled in
         filteredStatements.push({
           taxon: taxon.id,
           character: character.id,
           value: [null, null], // [min, max] range for this taxon
+          frequency: 1,
           id: "statement:" + uuidv4().replaceAll("-", ""),
         });
       }
@@ -149,8 +150,22 @@ function TabularView({
   }, [statementsObject]);
 
   const setStatements = useCallback((statementsToSave) => {
-    // Allow passing statements directly (for numerical characters) or use current state
-    const statements = statementsToSave || currentStatements;
+    // Numerical characters pass their ranges directly: they replace all earlier ranges for
+    // this taxon and character, so ranges can be added and removed
+    if (statementsToSave) {
+      const { taxon, character } = currentStatements[0];
+      replaceItem(
+        clavis.statements
+          .filter((s) => !(s.taxon === taxon && s.character === character))
+          .concat(statementsToSave),
+        "statements"
+      );
+      setCurrentStatements([]);
+      setStatementsAreNew(false);
+      return;
+    }
+
+    const statements = currentStatements;
     if (statementsAreNew) {
       console.log(statements);
       replaceItem(deepClone(clavis.statements).concat(statements));

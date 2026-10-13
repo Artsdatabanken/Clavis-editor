@@ -202,6 +202,27 @@ function StatementTable({
     </>
   );
 
+  // All ranges of a taxon for a numerical character, marked by how often the taxon has them
+  const NumericalRanges = ({ ranges, character }) =>
+    ranges.map((range, i) => {
+      const sometimes = range.frequency > 0 && range.frequency < 1;
+      const never = range.frequency === 0;
+      return (
+        <div
+          key={i}
+          title={never ? "Never" : sometimes ? "In some cases" : "Always"}
+          style={{
+            whiteSpace: "nowrap",
+            color: never ? "#b80338" : sometimes ? "#a15c00" : undefined,
+            textDecoration: never ? "line-through" : undefined,
+            fontStyle: sometimes ? "italic" : undefined,
+          }}
+        >
+          {getNumericalDisplay(range.value, character, languages)}
+        </div>
+      );
+    });
+
   // Component for rendering numerical character values
   const NumericalStatements = ({ character }) => {
     let lastLevel = "";
@@ -213,10 +234,10 @@ function StatementTable({
         statementsObject[taxon.id][character.id];
 
       if (hasStatement) {
-        // Get the first (and should be only) statement for this numerical character
+        // A taxon can have several ranges (e.g. one it always has, and one it never has)
         const statementData = Object.values(
           statementsObject[taxon.id][character.id]
-        )[0];
+        );
         lastLevel = taxon.level;
         lastResult = statementData;
 
@@ -237,7 +258,7 @@ function StatementTable({
                 ")",
             }}
           >
-            {getNumericalDisplay(statementData.value, character, languages)}
+            <NumericalRanges ranges={statementData} character={character} />
           </td>
         );
       }
@@ -262,7 +283,7 @@ function StatementTable({
                 ")",
             }}
           >
-            {getNumericalDisplay(lastResult.value, character, languages)}
+            <NumericalRanges ranges={lastResult} character={character} />
           </td>
         );
       }

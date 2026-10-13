@@ -179,7 +179,8 @@ function App() {
 
   const replaceItem = (item, type, singleItemsOnly) => {
     let c = { ...clavis };
-    if ("$schema" in item) {
+    // a whole key (recognized by its structure, as not every key has a $schema)
+    if ("$schema" in item || ("characters" in item && "statements" in item)) {
       c = deepClone(item);
       setClavis(c);
     } else if (type) {

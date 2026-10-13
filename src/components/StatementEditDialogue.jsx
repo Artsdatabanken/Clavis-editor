@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from "react";
+import React, { useEffect, useState } from "react";
 
 import {
   Dialog,
@@ -10,7 +10,12 @@ import {
   ButtonGroup,
   TextField,
   FormGroup,
+  FormHelperText,
+  IconButton,
 } from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteIcon from "@mui/icons-material/Delete";
+import { v4 as uuidv4 } from "uuid";
 
 import {
   getBestString,
@@ -30,53 +35,103 @@ function StatementEditDialogue({
   const isNumerical = currentCharacter?.type === "numerical";
 
   // Local state for numerical inputs - only synced to parent on Save
-  const [numericalValues, setNumericalValues] = useState({});
+  // Each row is one range: { id, min, max, frequency }, with min and max as typed text
+  const [ranges, setRanges] = useState([]);
 
   // Initialize local numerical values when dialog opens
   const hasStatements = currentStatements.length > 0;
   useEffect(() => {
     if (isNumerical && hasStatements) {
-      const initial = {};
-      currentStatements.forEach((fact) => {
-        const value = fact.value;
-        initial[fact.id] = {
-          min: Array.isArray(value) && value[0] != null ? String(value[0]) : "",
-          max: Array.isArray(value) && value[1] != null ? String(value[1]) : "",
-        };
-      });
-      setNumericalValues(initial);
+      setRanges(
+        currentStatements.map((fact) => {
+          const value = fact.value;
+          return {
+            id: fact.id,
+            min: Array.isArray(value) && value[0] != null ? String(value[0]) : "",
+            max: Array.isArray(value) && value[1] != null ? String(value[1]) : "",
+            frequency: fact.frequency ?? 1,
+          };
+        })
+      );
     }
   }, [isNumerical, hasStatements]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only run on open (hasStatements change), not on currentStatements content changes
 
-  const handleNumericalChange = (factId, field, value) => {
-    setNumericalValues((prev) => ({
-      ...prev,
-      [factId]: {
-        ...prev[factId],
-        [field]: value,
-      },
-    }));
+  const handleRangeChange = (rangeId, field, value) => {
+    setRanges((prev) =>
+      prev.map((r) => (r.id === rangeId ? { ...r, [field]: value } : r))
+    );
   };
+
+  const addRange = () => {
+    setRanges((prev) =>
+      prev.concat([
+        {
+          id: "statement:" + uuidv4().replaceAll("-", ""),
+          min: "",
+          max: "",
+          frequency: 1,
+        },
+      ])
+    );
+  };
+
+  const removeRange = (rangeId) => {
+    setRanges((prev) => prev.filter((r) => r.id !== rangeId));
+  };
+
+  const parse = (text) => {
+    const cleaned = String(text).trim().replace(",", ".");
+    if (cleaned === "") return null;
+    return /^-?(\d+\.?\d*|\.\d+)$/.test(cleaned) ? parseFloat(cleaned) : NaN;
+  };
+
+  // A single value may be given in only one of the fields; it then counts for both
+  const toRange = (r) => {
+    let min = parse(r.min);
+    let max = parse(r.max);
+    if (min === null) min = max;
+    if (max === null) max = min;
+    return [min, max];
+  };
+
+  const rangeError = (r) => {
+    const [min, max] = toRange(r);
+    if (min === null) return "Fill in at least one value, or remove this range.";
+    if (isNaN(min) || isNaN(max)) return "Only numbers, e.g. 12.5";
+    if (min > max) return "The first value has to be the lowest.";
+    if (
+      (typeof currentCharacter.min === "number" && min < currentCharacter.min) ||
+      (typeof currentCharacter.max === "number" && max > currentCharacter.max)
+    ) {
+      return `Outside the possible values of this character (${currentCharacter.min}–${currentCharacter.max}). Change the range, or the possible values under "Characters".`;
+    }
+    return "";
+  };
+
+  const rangesValid = ranges.length > 0 && ranges.every((r) => !rangeError(r));
 
   const handleSave = () => {
     if (isNumerical) {
-      // Update currentStatements with local numerical values and pass directly to save
-      const updatedStatements = currentStatements.map((fact) => {
-        const values = numericalValues[fact.id];
-        if (values) {
-          const min = values.min === "" ? null : parseFloat(values.min);
-          const max = values.max === "" ? null : parseFloat(values.max);
-          return { ...fact, value: [min, max] };
-        }
-        return fact;
-      });
-      // Pass updated statements directly to setStatements
-      setStatements(updatedStatements);
+      if (!rangesValid) return;
+      const base = currentStatements[0];
+      setStatements(
+        ranges.map((r) => ({
+          id: r.id,
+          taxon: base.taxon,
+          character: base.character,
+          value: toRange(r),
+          frequency: r.frequency,
+        }))
+      );
     } else {
       setStatements();
     }
   };
+
+  const unit = isNumerical && currentCharacter.unit
+    ? getBestString(currentCharacter.unit, languages)
+    : "";
 
   if (!currentStatements.length) {
     return null;
@@ -88,7 +143,7 @@ function StatementEditDialogue({
       <DialogContent>
         <DialogContentText>
           {isNumerical
-            ? "Specify the numerical range for this taxon"
+            ? "Specify the range(s) of values for this taxon"
             : "Specify the character for this taxon"}
         </DialogContentText>
 
@@ -100,9 +155,9 @@ function StatementEditDialogue({
         <p>
           <b>Character:</b>&nbsp;
           {getBestString(currentCharacter.title, languages)}
-          {isNumerical && currentCharacter.unit && (
+          {unit && (
             <span style={{ color: "#666" }}>
-              {" "}({getBestString(currentCharacter.unit, languages)})
+              {" "}({unit})
             </span>
           )}
         </p>
@@ -110,52 +165,86 @@ function StatementEditDialogue({
         {isNumerical ? (
           // Numerical character input - uses local state, no parent rerenders
           <div style={{ marginTop: "16px" }}>
-            {currentStatements.map((fact) => (
-              <div key={fact.id}>
-                <FormGroup row style={{ gap: "16px", alignItems: "center" }}>
-                  <TextField
-                    label="Min"
-                    type="number"
-                    value={numericalValues[fact.id]?.min ?? ""}
-                    onChange={(e) => handleNumericalChange(fact.id, "min", e.target.value)}
-                    style={{ width: "120px" }}
-                    InputProps={{
-                      inputProps: {
-                        step: currentCharacter.stepSize || "any",
-                        min: currentCharacter.min,
-                        max: currentCharacter.max,
-                      },
-                    }}
-                  />
-                  <span>–</span>
-                  <TextField
-                    label="Max"
-                    type="number"
-                    value={numericalValues[fact.id]?.max ?? ""}
-                    onChange={(e) => handleNumericalChange(fact.id, "max", e.target.value)}
-                    style={{ width: "120px" }}
-                    InputProps={{
-                      inputProps: {
-                        step: currentCharacter.stepSize || "any",
-                        min: currentCharacter.min,
-                        max: currentCharacter.max,
-                      },
-                    }}
-                  />
-                  {currentCharacter.unit && (
-                    <span style={{ color: "#666" }}>
-                      {getBestString(currentCharacter.unit, languages)}
-                    </span>
+            {ranges.map((r) => {
+              const error = rangeError(r);
+              return (
+                <div key={r.id} style={{ marginBottom: "16px" }}>
+                  <FormGroup row style={{ gap: "8px", alignItems: "center" }}>
+                    <TextField
+                      label="From"
+                      value={r.min}
+                      onChange={(e) => handleRangeChange(r.id, "min", e.target.value)}
+                      error={!!error}
+                      style={{ width: "110px" }}
+                      slotProps={{ htmlInput: { inputMode: "decimal" } }}
+                    />
+                    <span>–</span>
+                    <TextField
+                      label="To"
+                      value={r.max}
+                      onChange={(e) => handleRangeChange(r.id, "max", e.target.value)}
+                      error={!!error}
+                      style={{ width: "110px" }}
+                      slotProps={{ htmlInput: { inputMode: "decimal" } }}
+                    />
+                    {unit && <span style={{ color: "#666" }}>{unit}</span>}
+                    <ButtonGroup size="small" style={{ marginLeft: "8px" }}>
+                      <Button
+                        variant={r.frequency === 1 ? "contained" : "outlined"}
+                        color="success"
+                        onClick={() => handleRangeChange(r.id, "frequency", 1)}
+                      >
+                        Always
+                      </Button>
+                      <Button
+                        variant={
+                          r.frequency !== 1 && r.frequency > 0
+                            ? "contained"
+                            : "outlined"
+                        }
+                        color="warning"
+                        onClick={() => handleRangeChange(r.id, "frequency", 0.5)}
+                      >
+                        In some cases
+                      </Button>
+                      <Button
+                        variant={r.frequency === 0 ? "contained" : "outlined"}
+                        color="error"
+                        onClick={() => handleRangeChange(r.id, "frequency", 0)}
+                      >
+                        Never
+                      </Button>
+                    </ButtonGroup>
+                    {ranges.length > 1 && (
+                      <IconButton
+                        aria-label="remove range"
+                        onClick={() => removeRange(r.id)}
+                      >
+                        <DeleteIcon />
+                      </IconButton>
+                    )}
+                  </FormGroup>
+                  {error && (
+                    <FormHelperText error>{error}</FormHelperText>
                   )}
-                </FormGroup>
-                {currentCharacter.min != null && currentCharacter.max != null && (
-                  <p style={{ fontSize: "12px", color: "#666", marginTop: "8px" }}>
-                    Valid range: {currentCharacter.min} – {currentCharacter.max}
-                    {currentCharacter.unit && ` ${getBestString(currentCharacter.unit, languages)}`}
-                  </p>
-                )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
+            <Button startIcon={<AddIcon />} onClick={addRange}>
+              Add another range
+            </Button>
+            <p style={{ fontSize: "12px", color: "#666", marginTop: "8px" }}>
+              For a single value, fill in only one field.
+              {currentCharacter.min != null && currentCharacter.max != null && (
+                <>
+                  {" "}Possible values: {currentCharacter.min}–{currentCharacter.max}
+                  {unit && ` ${unit}`}.
+                </>
+              )}
+              {" "}"Always" means the taxon always falls within the range,
+              "In some cases" that it can, and "Never" that it never does. Users
+              of the key are only shown this taxon when their value fits.
+            </p>
           </div>
         ) : (
           // Categorical character input (original)
@@ -225,6 +314,7 @@ function StatementEditDialogue({
         </Button>
         <Button
           onClick={handleSave}
+          disabled={isNumerical && !rangesValid}
         >
           Save
         </Button>

@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from "react";
 import { Card, Alert } from "@mui/material";
 
-import { getTaxon, cleanClavis, printTaxonName } from "../Utils";
+import {
+  getTaxon,
+  cleanClavis,
+  printTaxonName,
+  getBestString,
+  isValidRange,
+  isNumericalCharacter,
+  getNumericalCharacterProblems,
+  getNumericalStatementProblems,
+} from "../Utils";
 
 function Analyze({ clavis, setLoadingPage }) {
   const [analysis, setAnalysis] = useState({});
@@ -29,7 +38,37 @@ function Analyze({ clavis, setLoadingPage }) {
       .map((s) => s.value);
   };
 
+  // The overall [min, max] a taxon (including what its ancestors state) can have for a numerical character
+  const getNumericalHull = (taxon, characterId) => {
+    const ranges = clavis.statements
+      .filter(
+        (s) =>
+          s.character === characterId &&
+          taxonomy[taxon].includes(s.taxon) &&
+          s.frequency > 0 &&
+          isValidRange(s.value)
+      )
+      .map((s) => s.value);
+    if (!ranges.length) return undefined;
+    return [
+      Math.min(...ranges.map((r) => Math.min(...r))),
+      Math.max(...ranges.map((r) => Math.max(...r))),
+    ];
+  };
+
+  // Two taxa can be told apart by a numerical character if their ranges do not overlap
+  const areNumericallyDiscernable = (taxonX, taxonY) =>
+    clavis.characters.filter(isNumericalCharacter).some((character) => {
+      const x = getNumericalHull(taxonX, character.id);
+      const y = getNumericalHull(taxonY, character.id);
+      return !!x && !!y && (x[1] < y[0] || y[1] < x[0]);
+    });
+
   const areDiscernable = (taxonX, taxonY) => {
+    if (areNumericallyDiscernable(taxonX, taxonY)) {
+      return true;
+    }
+
     let all_facts = getFacts(taxonX, 1).concat(getFacts(taxonY, 0));
 
     for (let index = 0; index < all_facts.length; index++) {
@@ -135,6 +174,21 @@ function Analyze({ clavis, setLoadingPage }) {
   const getInvalidStatements = () => {
     let errors = [];
 
+    // Numerical ranges have to be complete, and within the possible values of the character
+    clavis.characters.filter(isNumericalCharacter).forEach((character) => {
+      clavis.statements
+        .filter((statement) => statement.character === character.id)
+        .forEach((statement) => {
+          getNumericalStatementProblems(statement, character).forEach((reason) => {
+            errors = errors.concat({
+              character: getBestString(character.title, clavis.language),
+              taxon: getTaxon(clavis.taxa, statement.taxon),
+              reason: reason,
+            });
+          });
+        });
+    });
+
     clavis.characters.forEach((character) => {
       // Skip numerical characters (validation rules don't apply)
       if (character.type === "numerical" || !character.states) return;
@@ -227,6 +281,19 @@ function Analyze({ clavis, setLoadingPage }) {
     );
   }
 
+  if (analysis.cleaned && !analysis.characterProblems) {
+    setAnalysis((analysis) =>
+      Object.assign({}, analysis, {
+        characterProblems: clavis.characters
+          .map((character) => ({
+            character,
+            problems: getNumericalCharacterProblems(character, clavis.language),
+          }))
+          .filter((x) => x.problems.length),
+      })
+    );
+  }
+
   if (analysis.cleaned && !analysis.invalidStatements) {
     setAnalysis((analysis) =>
       Object.assign({}, analysis, { invalidStatements: [] })
@@ -246,6 +313,16 @@ function Analyze({ clavis, setLoadingPage }) {
         {cleaningWarnings &&
           cleaningWarnings.map((warning) => (
             <Alert severity="error">{warning}</Alert>
+          ))}
+      </Card>
+
+      <Card>
+        {analysis?.characterProblems &&
+          analysis.characterProblems.map(({ character, problems }) => (
+            <Alert severity="error" key={character.id}>
+              "{getBestString(character.title, clavis.language)}" is not a
+              valid numerical character: {problems.join(" ")}
+            </Alert>
           ))}
       </Card>
 
