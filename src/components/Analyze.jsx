@@ -1,5 +1,15 @@
-import React, { useState, useEffect } from "react";
-import { Card, Alert } from "@mui/material";
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  Card,
+  Alert,
+  AlertTitle,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from "@mui/material";
+import { findDeadEnds } from "../deadEnds";
 
 import {
   getTaxon,
@@ -305,9 +315,104 @@ function Analyze({ clavis, setLoadingPage }) {
     );
   }
 
+  // computed from the key as given, before the cleaning above changes anything
+  const deadEnds = useMemo(() => findDeadEnds(clavis), [clavis]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div>
       <h1 className="bp4-heading">Analysis</h1>
+
+      <Card style={{ marginBottom: "1em" }}>
+        {!deadEnds.deadEnds.length && deadEnds.complete && (
+          <Alert severity="success">
+            <AlertTitle>No dead ends</AlertTitle>
+            Whichever taxa remain, after any answers or after removing taxa by
+            hand, the key always has a question to ask as long as it holds data
+            that tells them apart.
+          </Alert>
+        )}
+        {!deadEnds.complete && (
+          <Alert severity="warning">
+            The check for dead ends stopped before it was finished, so the
+            list below may be incomplete.
+          </Alert>
+        )}
+        {!!deadEnds.deadEnds.length && (
+          <>
+            <Alert severity="error">
+              <AlertTitle>
+                {deadEnds.deadEnds.length} dead end
+                {deadEnds.deadEnds.length === 1 ? "" : "s"}
+              </AlertTitle>
+              A question is only asked when every remaining taxon has data for
+              it. So a taxon without data for a character hides that character
+              whenever it is among the remaining taxa, also for taxa the
+              character tells apart perfectly. Below are the smallest sets of
+              taxa where the key then has no question left, although it holds
+              data that separates them. Users can reach each of them, by
+              answering or by removing taxa by hand.
+            </Alert>
+
+            <h3 style={{ margin: "1em 16px 0" }}>Where to add data first</h3>
+            <p style={{ margin: "0.5em 16px" }}>
+              Characters ranked by how many dead ends they would open if the
+              listed taxa had data for them. Characters that every taxon has
+              (every animal has a body length, not every one has wings) are the
+              best to fill; whether that is so is your judgment, the number of
+              taxa that already have data can help.
+            </p>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Character</TableCell>
+                  <TableCell>Taxa with data</TableCell>
+                  <TableCell>Dead ends it opens</TableCell>
+                  <TableCell>Add data for (dead ends)</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {deadEnds.suggestions.slice(0, 25).map((s) => (
+                  <TableRow key={s.title}>
+                    <TableCell>{s.title}</TableCell>
+                    <TableCell>
+                      {s.taxaWithData} of {s.taxa}
+                    </TableCell>
+                    <TableCell>{s.deadEnds}</TableCell>
+                    <TableCell>
+                      {s.addDataFor
+                        .slice(0, 8)
+                        .map((c) => `${c.taxon} (${c.deadEnds})`)
+                        .join(", ")}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+
+            <h3 style={{ margin: "1em 16px 0" }}>The dead ends</h3>
+            <ul>
+              {deadEnds.deadEnds.slice(0, 30).map((d) => (
+                <li key={d.taxa.join("|")} style={{ marginBottom: "0.5em" }}>
+                  <b>{d.taxa.join(", ")}</b>
+                  <ul>
+                    {d.fixes.slice(0, 4).map((f) => (
+                      <li key={f.title}>
+                        {f.title}:{" "}
+                        {f.missing.length
+                          ? "no data for " + f.missing.join(", ")
+                          : "its logical requirement is not met"}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+              {deadEnds.deadEnds.length > 30 && (
+                <li>… and {deadEnds.deadEnds.length - 30} more</li>
+              )}
+            </ul>
+          </>
+        )}
+      </Card>
 
       <Card>
         {cleaningWarnings &&
