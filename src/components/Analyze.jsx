@@ -203,7 +203,7 @@ function Analyze({ clavis, setLoadingPage }) {
             {!!deadEnds.suggestions.length && (<>
             <h3 style={{ margin: "1em 16px 0" }}>Where to add data first</h3>
             <p style={{ margin: "0.5em 16px" }}>
-              Characters ranked by how many dead ends they would open if the
+              Characters ranked by how many dead ends they could open if the
               listed taxa had data for them. Characters that every taxon has
               (every animal has a body length, not every one has wings) are the
               best to fill; whether that is so is your judgment, the number of
@@ -214,7 +214,7 @@ function Analyze({ clavis, setLoadingPage }) {
                 <TableRow>
                   <TableCell>Character</TableCell>
                   <TableCell>Taxa with data</TableCell>
-                  <TableCell>Dead ends it opens</TableCell>
+                  <TableCell>Dead ends it could open</TableCell>
                   <TableCell>Add data for (dead ends)</TableCell>
                 </TableRow>
               </TableHead>
