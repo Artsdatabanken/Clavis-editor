@@ -319,5 +319,11 @@ export const findDeadEnds = (clavis, maxNodes = 200000) => {
         .map(([i, c]) => ({ taxon: names[i], deadEnds: c })),
     }))
 
-  return { taxa: n, complete, deadEnds, suggestions }
+  // pairs no character separates (their possible values overlap on every character both have)
+  const inseparable = []
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++)
+      if (!chars.some((c) => sep[c.id].has(key(i, j)))) inseparable.push([names[i], names[j]])
+
+  return { taxa: n, complete, deadEnds, suggestions, inseparable }
 }
