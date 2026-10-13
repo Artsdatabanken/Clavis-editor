@@ -555,7 +555,42 @@ export const deepClone = (item) => {
   return structuredClone(item);
 };
 
-export const changeStatement = (
+// Per taxon and character the frequencies add up to at most 1 (Clavis): a user observes one value
+// on one specimen. So "always" leaves no room for anything else, and the states marked "in some
+// cases" share equally, as the editor has no way to say which of them is more common.
+const shareFrequencies = (statements, statementId, frequency, character) => {
+  const changed = statements.find((s) => s.id === statementId);
+  if (!changed) return statements;
+  const group = statements.filter(
+    (s) => s.character === character.id && s.taxon === changed.taxon
+  );
+  if (frequency === 1) {
+    group.forEach((s) => {
+      if (s.id !== statementId && s.frequency > 0) s.frequency = 0;
+    });
+  } else if (frequency > 0 && frequency < 1) {
+    // "in some cases" next to an "always": that one can no longer be always
+    group.forEach((s) => {
+      if (s.frequency === 1) s.frequency = 0.5;
+    });
+  }
+  const some = group.filter((s) => s.frequency > 0 && s.frequency < 1);
+  if (some.length >= 2) {
+    const share = Math.floor(10000 / some.length) / 10000;
+    some.forEach((s) => (s.frequency = share));
+  }
+  return statements;
+};
+
+export const changeStatement = (statements, statementId, frequency, character) =>
+  shareFrequencies(
+    changeStatementShape(statements, statementId, frequency, character),
+    statementId,
+    frequency,
+    character
+  );
+
+const changeStatementShape = (
   statements,
   statetmentId,
   frequency,

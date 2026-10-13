@@ -115,13 +115,17 @@ function StatementEditDialogue({
     if (isNumerical) {
       if (!rangesValid) return;
       const base = currentStatements[0];
+      // the frequencies of one taxon add up to at most 1: several ranges that are not "never"
+      // share equally
+      const positive = ranges.filter((r) => r.frequency > 0).length;
+      const share = positive > 1 ? Math.floor(10000 / positive) / 10000 : 1;
       setStatements(
         ranges.map((r) => ({
           id: r.id,
           taxon: base.taxon,
           character: base.character,
           value: toRange(r),
-          frequency: r.frequency,
+          frequency: r.frequency > 0 ? share : 0,
         }))
       );
     } else {
@@ -244,6 +248,8 @@ function StatementEditDialogue({
               {" "}"Always" means the taxon always falls within the range,
               "In some cases" that it can, and "Never" that it never does. Users
               of the key are only shown this taxon when their value fits.
+              Several ranges that are not "Never" share the taxon equally, so
+              they are saved as "In some cases".
             </p>
           </div>
         ) : (

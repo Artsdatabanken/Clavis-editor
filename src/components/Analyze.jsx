@@ -184,6 +184,26 @@ function Analyze({ clavis, setLoadingPage }) {
   const getInvalidStatements = () => {
     let errors = [];
 
+    // Per taxon and character the frequencies add up to at most 1 (Clavis)
+    const sums = {};
+    clavis.statements.forEach((statement) => {
+      if (statement.frequency > 0) {
+        const k = statement.taxon + "|" + statement.character;
+        sums[k] = (sums[k] || 0) + statement.frequency;
+      }
+    });
+    Object.entries(sums).forEach(([k, total]) => {
+      if (total > 1 + 1e-6) {
+        const [taxon, characterId] = k.split("|");
+        const character = clavis.characters.find((c) => c.id === characterId);
+        errors = errors.concat({
+          character: character ? getBestString(character.title, clavis.language) : characterId,
+          taxon: getTaxon(clavis.taxa, taxon),
+          reason: `the frequencies add up to ${Math.round(total * 100) / 100}, more than 1. Only one value can be observed on a specimen, so "always" leaves no room for other values, and values that occur "in some cases" share.`,
+        });
+      }
+    });
+
     // Numerical ranges have to be complete, and within the possible values of the character
     clavis.characters.filter(isNumericalCharacter).forEach((character) => {
       clavis.statements
