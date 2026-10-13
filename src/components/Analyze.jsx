@@ -222,6 +222,15 @@ function Analyze({ clavis, setLoadingPage }) {
             reason: `${count} ranges; a numerical character takes one range per taxon.`,
           });
         });
+      clavis.statements
+        .filter((statement) => statement.character === character.id && statement.frequency !== 1)
+        .forEach((statement) => {
+          errors = errors.concat({
+            character: getBestString(character.title, clavis.language),
+            taxon: getTaxon(clavis.taxa, statement.taxon),
+            reason: "a range has a frequency other than 1; for a numerical character it is always 1.",
+          });
+        });
 
       clavis.statements
         .filter((statement) => statement.character === character.id)

@@ -33,13 +33,13 @@ const isRange = (v) => Array.isArray(v) && v.length === 2 && v.every((x) => type
 const lo = (r) => Math.min(r[0], r[1])
 const hi = (r) => Math.max(r[0], r[1])
 
-// vals: list of [value, frequency] for one taxon and one character
-const positiveRanges = (vals) => vals.filter(([v, f]) => isRange(v) && f > 0).map(([v]) => v)
+// vals: list of [value, frequency] for one taxon and one character. For a measurement only the
+// ranges count: a taxon is excluded when the value lies outside every one of them (as the player does)
+const positiveRanges = (vals) => vals.filter(([v]) => isRange(v)).map(([v]) => v)
 
 const conflicts = (value, vals) => {
-  if (vals.some(([v, f]) => isRange(v) && f === 0 && value >= lo(v) && value <= hi(v))) return true
-  const pos = positiveRanges(vals)
-  return pos.length > 0 && !pos.some((v) => value >= lo(v) && value <= hi(v))
+  const ranges = positiveRanges(vals)
+  return ranges.length > 0 && !ranges.some((v) => value >= lo(v) && value <= hi(v))
 }
 
 const testPoints = (ranges) => {
