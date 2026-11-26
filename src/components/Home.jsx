@@ -32,6 +32,10 @@ const LanguageItem = (l) => {
   );
 };
 
+// The schema allows one creator or a list; the editor edits the first one.
+const firstCreator = (clavis) =>
+  Array.isArray(clavis.creator) ? clavis.creator[0] : clavis.creator;
+
 function Home({ clavis, replaceItem, newPerson, newImage }) {
 
 
@@ -68,7 +72,8 @@ function Home({ clavis, replaceItem, newPerson, newImage }) {
       }
 
       clavis["persons"].map((p) => {
-        if (p["id"] === clavis["creator"]) {
+        if (p["id"] === firstCreator(clavis)) {
+          if (!p["name"] || typeof p["name"] !== "object") p["name"] = {};
           p["name"][language] = value;
         }
         return p;
@@ -217,7 +222,7 @@ function Home({ clavis, replaceItem, newPerson, newImage }) {
               <FormLabel component="legend">Creator</FormLabel>
               <FormGroup>
                 {getMultipleLanguageInputs({
-                  item: !!clavis.creator ? (clavis.persons.find((p) => p.id === clavis.creator))["name"] : undefined,
+                  item: !!clavis.creator ? (clavis.persons || []).find((p) => p.id === firstCreator(clavis))?.["name"] : undefined,
                   field: "creator",
                   placeholder: "E.g. 'Wouter Koch'",
                   languages: clavis["language"],

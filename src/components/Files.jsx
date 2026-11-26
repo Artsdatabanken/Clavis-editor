@@ -14,6 +14,7 @@ import { flattenTaxa } from "../Utils";
 import { v4 as uuidv4 } from "uuid";
 import axios from "axios";
 import csv from "csvtojson";
+import { normalizeClavis } from "../normalizeClavis";
 
 function Files({ clavis, setClavis }) {
   const [isPrepared, setIsPrepared] = useState(false);
@@ -798,7 +799,7 @@ function Files({ clavis, setClavis }) {
   const onReaderLoad = (e) => {
     if (e.target.result[0] === "{") {
       var obj = JSON.parse(e.target.result);
-      setClavis(obj);
+      setClavis(normalizeClavis(obj));
     } else {
       try {
         csv({
