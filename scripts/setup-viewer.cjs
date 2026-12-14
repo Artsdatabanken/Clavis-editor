@@ -79,7 +79,13 @@ try {
 
   // Install dependencies
   console.log('\nInstalling dependencies...\n');
-  run('npm install --legacy-peer-deps --ignore-scripts', tempDir);
+  // --include=dev: the build tools are devDependencies, which npm skips
+  // when NODE_ENV=production (as on the server that runs /redeploy)
+  run('npm install --include=dev --legacy-peer-deps --ignore-scripts', tempDir);
+  if (!fs.existsSync(path.join(tempDir, 'node_modules', '.bin', 'tsup'))) {
+    const npmVersion = execSync('npm -v', { encoding: 'utf-8' }).trim();
+    throw new Error(`tsup not installed (NODE_ENV=${process.env.NODE_ENV}, npm ${npmVersion}, user ${os.userInfo().username})`);
+  }
 
   // Build the package
   console.log('\nBuilding...\n');
