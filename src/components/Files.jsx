@@ -421,9 +421,9 @@ function Files({ clavis, setClavis }) {
     //   (row) => row[headerIndexVertical] === "Sort"
     // );
 
-    // const nameRow = csvArray.findIndex(
-    //   (row) => row[headerIndexVertical] === "Name"
-    // );
+    const nameRow = csvArray.findIndex(
+      (row) => row[headerIndexVertical] === "Name"
+    );
 
     for (
       let columnIndex = headerIndexVertical + 1;
@@ -506,6 +506,19 @@ function Files({ clavis, setClavis }) {
             nn: taxonInfo.data.Taxon["VernacularName_nn-NO"],
           };
         }
+      }
+
+      // lookup failed or gave no name: keep what the file says, so the
+      // taxon can be found and fixed by hand
+      if (!taxon.scientificName && nameRow > -1 && csvArray[nameRow][columnIndex]) {
+        taxon.scientificName = csvArray[nameRow][columnIndex];
+      }
+      if (
+        taxon.morph === undefined &&
+        morphRow > -1 &&
+        csvArray[morphRow][columnIndex]
+      ) {
+        taxon.morph = csvArray[morphRow][columnIndex];
       }
 
       if (mediaRow > -1 && csvArray[mediaRow][columnIndex]) {
