@@ -601,36 +601,64 @@ function Files({ clavis, setClavis }) {
   const arrangeTaxa = (taxa, language) => {
     let arrangedTaxa = [];
 
-    for (let taxonIndex = 0; taxonIndex < taxa.length; taxonIndex++) {
-      let taxon = taxa[taxonIndex];
-      if (taxon.morph === undefined) {
-        arrangedTaxa.push(taxon);
-        continue;
-      }
+    // names that have at least one morph column become parents
+    const morphNames = new Set(
+      taxa
+        .filter((t) => t.morph !== undefined && t.scientificName)
+        .map((t) => t.scientificName)
+    );
 
-      // find the index of the parent taxon in the arrangedTaxa array
-      let parentIndex = arrangedTaxa.findIndex(
-        (arrangedTaxon) => arrangedTaxon.scientificName === taxon.scientificName
-      );
-
-      // if there is no parent, make a new one
-      if (parentIndex === -1) {
+    const parents = {};
+    const getParent = (taxon) => {
+      if (!parents[taxon.scientificName]) {
         let parent = structuredClone(taxon);
         delete parent.morph;
         parent.children = [];
         parent.id = "taxon:" + uuidv4().replaceAll("-", "");
         parent.isEndPoint = true;
         arrangedTaxa.push(parent);
-        parentIndex = arrangedTaxa.length - 1;
+        parents[taxon.scientificName] = parent;
+      }
+      return parents[taxon.scientificName];
+    };
+
+    for (let taxonIndex = 0; taxonIndex < taxa.length; taxonIndex++) {
+      let taxon = taxa[taxonIndex];
+
+      if (taxon.morph === undefined) {
+        if (morphNames.has(taxon.scientificName)) {
+          // a plain column next to morphs of the same name: the rest of
+          // that taxon, as an unlabeled child after the morphs
+          getParent(taxon).plainChildren = [
+            ...(getParent(taxon).plainChildren || []),
+            { id: taxon.id },
+          ];
+        } else {
+          arrangedTaxa.push(taxon);
+        }
+        continue;
+      }
+
+      if (!taxon.scientificName) {
+        // no name to group by: keep the morph column as its own taxon
+        arrangedTaxa.push(taxon);
+        continue;
       }
 
       let label = {};
       label[language] = taxon.morph;
 
-      arrangedTaxa[parentIndex].children.push({
+      getParent(taxon).children.push({
         id: taxon.id,
         label: label,
       });
+    }
+
+    for (const parent of Object.values(parents)) {
+      if (parent.plainChildren) {
+        parent.children.push(...parent.plainChildren);
+        delete parent.plainChildren;
+      }
     }
 
     return arrangedTaxa;
