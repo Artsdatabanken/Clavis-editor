@@ -436,33 +436,21 @@ function Files({ clavis, setClavis }) {
 
       let scientificNameId;
       if (taxonRow > -1 && scientificNameIdRow === -1) {
-        let url = encodeURI(
-          `https://artsdatabanken.no/api/Resource/Taxon/${csvArray[taxonRow][columnIndex]}`
+        // look up the accepted scientificNameId for the taxon id in NorTaxa
+        const taxonId = csvArray[taxonRow][columnIndex];
+        const url = encodeURI(
+          `https://nortaxa.artsdatabanken.no/api/v1/TaxonName/ByTaxonId/${taxonId}`
         );
 
-        // get the taxon info from the taxonId cached file, if it exists
-        let taxonIdInfo;
-
-        taxonIdInfo = await axios
+        const taxonIdInfo = await axios
           .get(url, {
             timeout: 6000,
           })
           .catch((error) => {
-            console.log("TaxonId lookup failed");
-            console.log(
-              encodeURI(
-                `https://artsdatabanken.no/api/Resource/Taxon/${csvArray[taxonRow][columnIndex]}`
-              )
-            );
+            console.log("TaxonId lookup failed: " + url);
           });
 
-        // save the taxonId info to the cache
-        // fs.writeFileSync(
-        //   `./cache/taxonId/${csvArray[taxonRow][columnIndex]}.json`,
-        //   JSON.stringify(taxonIdInfo.data)
-        // );
-
-        scientificNameId = taxonIdInfo.data.AcceptedNameUsage.ScientificNameId;
+        scientificNameId = taxonIdInfo?.data?.scientificNameId;
       } else if (scientificNameIdRow > -1) {
         scientificNameId = csvArray[scientificNameIdRow][columnIndex];
       }
